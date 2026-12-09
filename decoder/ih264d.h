@@ -133,6 +133,18 @@ typedef struct {
      *    without reorder delay.
      */
     UWORD32                                 u4_disable_ref_retention;
+
+    /**
+     * Flag specifying whether low-latency display output mode is enabled.
+     *
+     * Values and corresponding behavior:
+     * 0: Normal decoding mode (display output is pipelined across decode calls
+     *    for parallel format conversion).
+     * 1: Low-latency mode (outputs ready frames in display order at the end of
+     *    the same decode call without holding an extra pipeline frame beyond
+     *    stream reordering requirements).
+     */
+    UWORD32                                 u4_low_latency_mode;
 }ih264d_create_ip_t;
 
 
