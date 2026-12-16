@@ -607,56 +607,68 @@ void ih264d_decode_picture_thread(dec_struct_t *ps_dec )
     while(1)
     {
         WORD32 ret;
+        proc_state_t e_proc_cmd = PROC_START;
         if(ps_dec->i4_threads_active)
         {
             ret = ithread_mutex_lock(ps_dec->apv_proc_start_mutex[0]);
             if(OK != ret)
                 break;
 
-            while(ps_dec->ai4_process_start[0] != PROC_START)
+            while((ps_dec->ai4_process_start[0] != PROC_START) &&
+                  (ps_dec->ai4_process_start[0] != PROC_FMT_CONV))
             {
                 ithread_cond_wait(ps_dec->apv_proc_start_condition[0],
                                   ps_dec->apv_proc_start_mutex[0]);
             }
+            e_proc_cmd = ps_dec->ai4_process_start[0];
             ps_dec->ai4_process_start[0] = PROC_IN_PROGRESS;
 
             ret = ithread_mutex_unlock(ps_dec->apv_proc_start_mutex[0]);
             if(OK != ret || ps_dec->i4_break_threads == 1)
                 break;
         }
-        while(1)
+        if(PROC_FMT_CONV == e_proc_cmd)
         {
-            /*Complete all writes before processing next slice*/
-
-            DEBUG_THREADS_PRINTF(" Entering decode slice\n");
-
-            ih264d_decode_slice_thread(ps_dec);
-            DEBUG_THREADS_PRINTF(" Exit  ih264d_decode_slice_thread \n");
-
-
-            if((ps_dec->cur_dec_mb_num > ps_dec->ps_cur_sps->u4_max_mb_addr) ||
-               (ps_dec->i4_error_code != 0) || (ps_dec->i4_break_threads == 1))
-            {
-                /*Last slice in frame*/
-                break;
-            }
-            else
-            {
-                ps_dec->ps_decode_cur_slice++;
-                ps_dec->u2_cur_slice_num_dec_thread++;
-            }
-
-        }
-        if(ps_dec->u4_output_present && (2 == ps_dec->u4_num_cores) &&
-            (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
-        {
-            ps_dec->u4_fmt_conv_num_rows =
-                            (ps_dec->s_disp_frame_info.u4_y_ht
-                                            - ps_dec->u4_fmt_conv_cur_row);
             ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
-                                ps_dec->u4_fmt_conv_cur_row,
-                                ps_dec->u4_fmt_conv_num_rows);
-            ps_dec->u4_fmt_conv_cur_row += ps_dec->u4_fmt_conv_num_rows;
+                                  ps_dec->au4_fmt_conv_start_row[0],
+                                  ps_dec->au4_fmt_conv_num_rows[0]);
+        }
+        else
+        {
+            while(1)
+            {
+                /*Complete all writes before processing next slice*/
+
+                DEBUG_THREADS_PRINTF(" Entering decode slice\n");
+
+                ih264d_decode_slice_thread(ps_dec);
+                DEBUG_THREADS_PRINTF(" Exit  ih264d_decode_slice_thread \n");
+
+
+                if((ps_dec->cur_dec_mb_num > ps_dec->ps_cur_sps->u4_max_mb_addr) ||
+                   (ps_dec->i4_error_code != 0) || (ps_dec->i4_break_threads == 1))
+                {
+                    /*Last slice in frame*/
+                    break;
+                }
+                else
+                {
+                    ps_dec->ps_decode_cur_slice++;
+                    ps_dec->u2_cur_slice_num_dec_thread++;
+                }
+
+            }
+            if(ps_dec->u4_output_present && (2 == ps_dec->u4_num_cores) &&
+                (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
+            {
+                ps_dec->u4_fmt_conv_num_rows =
+                                (ps_dec->s_disp_frame_info.u4_y_ht
+                                                - ps_dec->u4_fmt_conv_cur_row);
+                ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
+                                    ps_dec->u4_fmt_conv_cur_row,
+                                    ps_dec->u4_fmt_conv_num_rows);
+                ps_dec->u4_fmt_conv_cur_row += ps_dec->u4_fmt_conv_num_rows;
+            }
         }
 
         if(ps_dec->i4_threads_active)
