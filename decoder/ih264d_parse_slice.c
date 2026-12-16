@@ -879,6 +879,42 @@ void ih264d_err_pic_dispbuf_mgr(dec_struct_t *ps_dec)
     ivd_video_decode_op_t * ps_dec_output =
                     (ivd_video_decode_op_t *)ps_dec->pv_dec_out;
 
+    if(ps_dec->u1_ll_pic_added_to_disp)
+    {
+        WORD32 i;
+        dpb_manager_t *ps_dpb_mgr = ps_dec->ps_dpb_mgr;
+        disp_mgr_t *ps_disp_mgr = (disp_mgr_t *)ps_dec->pv_disp_buf_mgr;
+
+        H264_MUTEX_LOCK(&ps_dec->process_disp_mutex);
+        for(i = 0; i < MAX_BUF_ID_MAP_ENTRIES; i++)
+        {
+            if(ps_dpb_mgr->ai4_poc_buf_id_map[i][0] == (WORD32)ps_dec->u1_pic_buf_id)
+            {
+                ps_dpb_mgr->ai4_poc_buf_id_map[i][0] = -1;
+                ps_dpb_mgr->ai4_poc_buf_id_map[i][1] = 0x7fffffff;
+                ps_dpb_mgr->ai4_poc_buf_id_map[i][2] = 0;
+                if(ps_dpb_mgr->i1_poc_buf_id_entries > 0)
+                    ps_dpb_mgr->i1_poc_buf_id_entries--;
+                break;
+            }
+        }
+        if((ps_dec->u1_pic_buf_id < DISP_MGR_MAX_CNT) &&
+           (ps_disp_mgr->apv_ptr[ps_dec->u1_pic_buf_id] != NULL))
+        {
+            ps_disp_mgr->apv_ptr[ps_dec->u1_pic_buf_id] = NULL;
+            ps_disp_mgr->ai4_abs_poc[ps_dec->u1_pic_buf_id] = DEFAULT_POC;
+        }
+        H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
+
+        if(ps_dec->u4_ll_same_disp_cur)
+        {
+            ps_dec->u4_output_present = 0;
+            ps_dec->s_disp_op.u4_error_code = 1;
+        }
+        ps_dec->u1_ll_pic_added_to_disp = 0;
+        ps_dec->u4_ll_same_disp_cur = 0;
+    }
+
     ih264_buf_mgr_release((buf_mgr_t *)ps_dec->pv_pic_buf_mgr,
                           ps_dec->u1_pic_buf_id,
                           BUF_MGR_REF);
@@ -1574,6 +1610,7 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
                 return ret;
         }
 
+        ret = OK;
         if(ps_dec->u4_low_latency_mode &&
            (IVD_DECODE_FRAME_OUT != ps_dec->e_frm_out_mode) &&
            (0 == ps_dec->i4_decode_header) &&
@@ -1611,18 +1648,11 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
                             ps_dec->u1_pic_buf_id,
                             ps_dec->i4_prev_max_display_seq + ps_cur_pic->i4_poc,
                             ps_cur_pic->i4_frame_num);
-            if(ret != OK)
+            if(ret == OK)
             {
-                H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
-                return ret;
+                ps_dec->u1_ll_pic_added_to_disp = 1;
+                ret = ih264d_assign_display_seq(ps_dec);
             }
-            ret = ih264d_assign_display_seq(ps_dec);
-            if(ret != OK)
-            {
-                H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
-                return ret;
-            }
-            ps_dec->u1_ll_pic_added_to_disp = 1;
             H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
         }
         else if(ps_dec->u4_low_latency_mode &&
@@ -1640,14 +1670,15 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
              * Bump Q1 -> Q2 now so start-of-pic pop sees the completed frame. */
             H264_MUTEX_LOCK(&ps_dec->process_disp_mutex);
             ih264d_delete_nonref_nondisplay_pics(ps_dec->ps_dpb_mgr);
-            ret = ih264d_assign_display_seq(ps_dec);
-            if(ret != OK)
-            {
-                H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
-                return ret;
-            }
             ps_dec->u1_ll_pic_added_to_disp = 1;
+            ret = ih264d_assign_display_seq(ps_dec);
             H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
+        }
+        if(ret != OK)
+        {
+            ps_dec->ps_dec_err_status->u1_err_flag |= REJECT_CUR_PIC;
+            ih264d_err_pic_dispbuf_mgr(ps_dec);
+            return ret;
         }
 
         ps_dec->u4_output_present = 0;

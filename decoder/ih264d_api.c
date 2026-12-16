@@ -2762,6 +2762,10 @@ WORD32 ih264d_video_decode(iv_obj_t *dec_hdl, void *pv_api_ip, void *pv_api_op)
         {
             ih264d_signal_bs_deblk_thread(ps_dec);
         }
+        if(ps_dec->u1_ll_pic_added_to_disp)
+        {
+            ih264d_err_pic_dispbuf_mgr(ps_dec);
+        }
         /* dont consume bitstream for change in resolution case */
         if(ret == IVD_RES_CHANGED)
         {
@@ -2868,6 +2872,10 @@ WORD32 ih264d_video_decode(iv_obj_t *dec_hdl, void *pv_api_ip, void *pv_api_op)
         {
             /* Calling Function to deblock Picture and Display */
             ret = ih264d_deblock_display(ps_dec);
+        }
+        else if(ps_dec->u1_ll_pic_added_to_disp)
+        {
+            ih264d_err_pic_dispbuf_mgr(ps_dec);
         }
 
 

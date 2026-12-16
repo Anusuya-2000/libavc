@@ -1501,6 +1501,7 @@ WORD32 ih264d_mark_err_slice_skip(dec_struct_t * ps_dec,
         ps_dec->ps_cur_slice->u2_frame_num = u2_frame_num;
         {
             WORD32 i, j, poc = 0;
+            UWORD32 u4_pic_buf_got_prev = ps_dec->u4_pic_buf_got;
 
             ps_dec->ps_cur_slice->u2_first_mb_in_slice = 0;
 
@@ -1553,9 +1554,10 @@ WORD32 ih264d_mark_err_slice_skip(dec_struct_t * ps_dec,
 
             ps_dec->ps_ref_pic_buf_lx[0][0]->u1_pic_buf_id = 0;
 
-            ps_dec->u4_output_present = 0;
-
+            if(0 == u4_pic_buf_got_prev)
             {
+                ps_dec->u4_output_present = 0;
+
                 ih264d_get_next_display_field(ps_dec,
                                               ps_dec->ps_out_buffer,
                                               &(ps_dec->s_disp_op));
@@ -1570,7 +1572,7 @@ WORD32 ih264d_mark_err_slice_skip(dec_struct_t * ps_dec,
                     ps_dec->u4_output_present = 1;
             }
 
-            if(ps_dec->u1_separate_parse == 1)
+            if((0 == u4_pic_buf_got_prev) && (ps_dec->u1_separate_parse == 1))
             {
                 if(ps_dec->u4_dec_thread_created == 0)
                 {
