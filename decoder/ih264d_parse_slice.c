@@ -1625,6 +1625,30 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
             ps_dec->u1_ll_pic_added_to_disp = 1;
             H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
         }
+        else if(ps_dec->u4_low_latency_mode &&
+                (IVD_DECODE_FRAME_OUT != ps_dec->e_frm_out_mode) &&
+                (0 == ps_dec->i4_decode_header) &&
+                u1_field_pic_flag &&
+                !u1_is_idr_slice &&
+                ((ps_dec->u1_top_bottom_decoded |
+                  (u1_bottom_field_flag ? BOT_FIELD_ONLY : TOP_FIELD_ONLY)) ==
+                 (TOP_FIELD_ONLY | BOT_FIELD_ONLY)) &&
+                (u2_first_mb_in_slice == 0) &&
+                (0 == ps_dec->u4_skip_frm_mask))
+        {
+            /* Field 2: Field 1 already set BUF_MGR_IO, metadata, and inserted into Q1.
+             * Bump Q1 -> Q2 now so start-of-pic pop sees the completed frame. */
+            H264_MUTEX_LOCK(&ps_dec->process_disp_mutex);
+            ih264d_delete_nonref_nondisplay_pics(ps_dec->ps_dpb_mgr);
+            ret = ih264d_assign_display_seq(ps_dec);
+            if(ret != OK)
+            {
+                H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
+                return ret;
+            }
+            ps_dec->u1_ll_pic_added_to_disp = 1;
+            H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
+        }
 
         ps_dec->u4_output_present = 0;
         ps_dec->u4_ll_same_disp_cur = 0;
