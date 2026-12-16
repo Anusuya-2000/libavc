@@ -765,7 +765,8 @@ WORD32 ih264d_end_of_pic_dispbuf_mgr(dec_struct_t * ps_dec)
                 if(ps_dec->u4_total_mbs_coded
                                 == (ps_dec->ps_cur_sps->u4_max_mb_addr + 1))
                     ih264d_reset_ref_bufs(ps_dec->ps_dpb_mgr);
-                ih264d_release_display_bufs(ps_dec);
+                if(!ps_dec->u1_ll_pic_added_to_disp)
+                    ih264d_release_display_bufs(ps_dec);
             }
         }
 
@@ -788,11 +789,12 @@ WORD32 ih264d_end_of_pic_dispbuf_mgr(dec_struct_t * ps_dec)
         /* 420 consumer */
         /* Increment the number of users by 1 for display based upon */
         /*the SEEK KEY FRAME control sent to decoder                 */
-        if(((0 == ps_dec->u1_last_pic_not_decoded)
+        if(!ps_dec->u1_ll_pic_added_to_disp &&
+           (((0 == ps_dec->u1_last_pic_not_decoded)
                         && (0
                                         == (ps_dec->ps_cur_pic->u4_pack_slc_typ
                                                         & ps_dec->u4_skip_frm_mask)))
-                        || (ps_cur_slice->u1_nal_unit_type == IDR_SLICE_NAL))
+                        || (ps_cur_slice->u1_nal_unit_type == IDR_SLICE_NAL)))
         {
             /* Mark pic buf as needed for display */
             ih264_buf_mgr_set_status((buf_mgr_t *)ps_dec->pv_pic_buf_mgr,
@@ -805,30 +807,33 @@ WORD32 ih264d_end_of_pic_dispbuf_mgr(dec_struct_t * ps_dec)
                         || ((TOP_FIELD_ONLY | BOT_FIELD_ONLY)
                                         != ps_dec->u1_top_bottom_decoded))
         {
-            pic_buffer_t *ps_cur_pic = ps_dec->ps_cur_pic;
-            ps_cur_pic->u2_disp_width = ps_dec->u2_disp_width;
-            ps_cur_pic->u2_disp_height = ps_dec->u2_disp_height >> 1;
-
-            ps_cur_pic->u2_crop_offset_y = ps_dec->u2_crop_offset_y;
-            ps_cur_pic->u2_crop_offset_uv = ps_dec->u2_crop_offset_uv;
-            ps_cur_pic->u1_pic_type = 0;
+            if(!ps_dec->u1_ll_pic_added_to_disp)
             {
-                WORD64 i8_display_poc;
-                i8_display_poc = (WORD64)ps_dec->i4_prev_max_display_seq +
-                            ps_dec->ps_cur_pic->i4_poc;
-                if(IS_OUT_OF_RANGE_S32(i8_display_poc))
+                pic_buffer_t *ps_cur_pic = ps_dec->ps_cur_pic;
+                ps_cur_pic->u2_disp_width = ps_dec->u2_disp_width;
+                ps_cur_pic->u2_disp_height = ps_dec->u2_disp_height >> 1;
+
+                ps_cur_pic->u2_crop_offset_y = ps_dec->u2_crop_offset_y;
+                ps_cur_pic->u2_crop_offset_uv = ps_dec->u2_crop_offset_uv;
+                ps_cur_pic->u1_pic_type = 0;
                 {
-                    ps_dec->i4_prev_max_display_seq = 0;
+                    WORD64 i8_display_poc;
+                    i8_display_poc = (WORD64)ps_dec->i4_prev_max_display_seq +
+                                ps_dec->ps_cur_pic->i4_poc;
+                    if(IS_OUT_OF_RANGE_S32(i8_display_poc))
+                    {
+                        ps_dec->i4_prev_max_display_seq = 0;
+                    }
                 }
+                ret = ih264d_insert_pic_in_display_list(
+                                ps_dec->ps_dpb_mgr,
+                                ps_dec->u1_pic_buf_id,
+                                ps_dec->i4_prev_max_display_seq
+                                                + ps_dec->ps_cur_pic->i4_poc,
+                                ps_dec->ps_cur_pic->i4_frame_num);
+                if(ret != OK)
+                    return ret;
             }
-            ret = ih264d_insert_pic_in_display_list(
-                            ps_dec->ps_dpb_mgr,
-                            ps_dec->u1_pic_buf_id,
-                            ps_dec->i4_prev_max_display_seq
-                                            + ps_dec->ps_cur_pic->i4_poc,
-                            ps_dec->ps_cur_pic->i4_frame_num);
-            if(ret != OK)
-                return ret;
 
             {
                 ivd_video_decode_op_t * ps_dec_output =
@@ -852,9 +857,10 @@ WORD32 ih264d_end_of_pic_dispbuf_mgr(dec_struct_t * ps_dec)
                                  ps_dec->u1_second_field);
         }
 
-        if(!ps_cur_slice->u1_field_pic_flag
+        if(!ps_dec->u1_ll_pic_added_to_disp &&
+           (!ps_cur_slice->u1_field_pic_flag
                         || ((TOP_FIELD_ONLY | BOT_FIELD_ONLY)
-                                        == ps_dec->u1_top_bottom_decoded))
+                                        == ps_dec->u1_top_bottom_decoded)))
         {
             ret = ih264d_assign_display_seq(ps_dec);
             if(ret != OK)
@@ -1566,6 +1572,58 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
             ret = ih264d_start_of_pic(ps_dec, i4_poc, &s_tmp_poc, u2_frame_num, ps_pps);
             if(ret != OK)
                 return ret;
+        }
+
+        if(ps_dec->u4_low_latency_mode &&
+           (IVD_DECODE_FRAME_OUT != ps_dec->e_frm_out_mode) &&
+           (0 == ps_dec->i4_decode_header) &&
+           !u1_field_pic_flag &&
+           (u2_first_mb_in_slice == 0) &&
+           (0 == ps_dec->u4_skip_frm_mask))
+        {
+            pic_buffer_t *ps_cur_pic = ps_dec->ps_cur_pic;
+
+            ps_cur_pic->u2_disp_width = ps_dec->u2_disp_width;
+            ps_cur_pic->u2_disp_height = ps_dec->u2_disp_height >> 1;
+            ps_cur_pic->u2_crop_offset_y = ps_dec->u2_crop_offset_y;
+            ps_cur_pic->u2_crop_offset_uv = ps_dec->u2_crop_offset_uv;
+            ps_cur_pic->u1_pic_type = 0;
+
+            H264_MUTEX_LOCK(&ps_dec->process_disp_mutex);
+            ih264d_delete_nonref_nondisplay_pics(ps_dec->ps_dpb_mgr);
+            if(u1_is_idr_slice)
+            {
+                /* Flush older GOP frames Q1 -> Q2 BEFORE inserting new IDR */
+                ih264d_release_display_bufs(ps_dec);
+            }
+
+            ih264_buf_mgr_set_status((buf_mgr_t *)ps_dec->pv_pic_buf_mgr,
+                                     ps_dec->u1_pic_buf_id,
+                                     BUF_MGR_IO);
+            {
+                WORD64 i8_display_poc = (WORD64)ps_dec->i4_prev_max_display_seq +
+                                        ps_cur_pic->i4_poc;
+                if(IS_OUT_OF_RANGE_S32(i8_display_poc))
+                    ps_dec->i4_prev_max_display_seq = 0;
+            }
+            ret = ih264d_insert_pic_in_display_list(
+                            ps_dec->ps_dpb_mgr,
+                            ps_dec->u1_pic_buf_id,
+                            ps_dec->i4_prev_max_display_seq + ps_cur_pic->i4_poc,
+                            ps_cur_pic->i4_frame_num);
+            if(ret != OK)
+            {
+                H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
+                return ret;
+            }
+            ret = ih264d_assign_display_seq(ps_dec);
+            if(ret != OK)
+            {
+                H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
+                return ret;
+            }
+            ps_dec->u1_ll_pic_added_to_disp = 1;
+            H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
         }
 
         ps_dec->u4_output_present = 0;

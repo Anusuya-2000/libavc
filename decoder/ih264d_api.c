@@ -2291,6 +2291,7 @@ WORD32 ih264d_video_decode(iv_obj_t *dec_hdl, void *pv_api_ip, void *pv_api_op)
     ps_dec->u4_fmt_conv_num_rows = FMT_CONV_NUM_ROWS;
     ps_dec->u4_ll_same_disp_cur = 0;
     ps_dec->u4_ll_deblk_done = 0;
+    ps_dec->u1_ll_pic_added_to_disp = 0;
     if(0 == ps_dec->u4_share_disp_buf
                     && ps_dec->i4_decode_header == 0)
     {

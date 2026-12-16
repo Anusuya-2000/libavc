@@ -1551,6 +1551,7 @@ typedef struct _DecStruct
     UWORD16 u2_ll_top_crop_rows;
     UWORD32 u4_ll_same_disp_cur;
     UWORD32 u4_ll_deblk_done;
+    UWORD8 u1_ll_pic_added_to_disp;
 
 } dec_struct_t;
 
