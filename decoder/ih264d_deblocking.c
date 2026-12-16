@@ -608,7 +608,9 @@ void ih264d_deblock_mb_nonmbaff(dec_struct_t *ps_dec,
          ps_tfr_cxt->pu1_mb_y += ps_tfr_cxt->u4_y_inc;
          ps_tfr_cxt->pu1_mb_u += ps_tfr_cxt->u4_uv_inc;
          ps_tfr_cxt->pu1_mb_v += ps_tfr_cxt->u4_uv_inc;
-         ps_dec->u4_deblk_mb_y++;
+         __atomic_store_n(&ps_dec->u4_deblk_mb_y,
+                          ps_dec->u4_deblk_mb_y + 1,
+                          __ATOMIC_RELEASE);
          ps_dec->u4_deblk_mb_x = 0;
      }
 

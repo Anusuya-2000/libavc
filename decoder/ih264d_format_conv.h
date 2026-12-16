@@ -116,5 +116,8 @@ void ih264d_format_convert(dec_struct_t *ps_dec,
                            UWORD32 u4_start_y,
                            UWORD32 u4_num_rows_y);
 
+UWORD32 ih264d_can_fmt_conv_rows(dec_struct_t *ps_dec,
+                                 UWORD32 u4_max_rows);
+
 
 #endif /* _IH264D_FORMAT_CONV_H_ */

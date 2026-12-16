@@ -1569,6 +1569,10 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
         }
 
         ps_dec->u4_output_present = 0;
+        ps_dec->u4_ll_same_disp_cur = 0;
+        ps_dec->u2_ll_top_crop_rows =
+            (ps_dec->u2_frm_wd_y > 0) ?
+            (ps_dec->u2_crop_offset_y / ps_dec->u2_frm_wd_y) : 0;
 
         {
             ih264d_get_next_display_field(ps_dec,
@@ -1582,7 +1586,11 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
                 ps_dec->u4_fmt_conv_cur_row = ps_dec->s_disp_frame_info.u4_y_ht;
             }
             else
+            {
                 ps_dec->u4_output_present = 1;
+                ps_dec->u4_ll_same_disp_cur =
+                    (ps_dec->s_disp_op.u4_disp_buf_id == (UWORD32)ps_dec->u1_pic_buf_id);
+            }
         }
         if(ps_dec->u1_separate_parse == 1)
         {

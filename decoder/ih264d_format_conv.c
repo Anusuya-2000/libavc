@@ -808,3 +808,26 @@ void ih264d_format_convert(dec_struct_t *ps_dec,
 
     return;
 }
+
+UWORD32 ih264d_can_fmt_conv_rows(dec_struct_t *ps_dec,
+                                 UWORD32 u4_max_rows)
+{
+    if(ps_dec->u4_ll_same_disp_cur)
+    {
+        UWORD32 u4_fld = ps_dec->ps_cur_slice->u1_field_pic_flag;
+        UWORD32 u4_num_rows = MIN(u4_max_rows,
+                                  ps_dec->s_disp_frame_info.u4_y_ht -
+                                  ps_dec->u4_fmt_conv_cur_row);
+        UWORD32 u4_last_coded_y = (UWORD32)ps_dec->u2_ll_top_crop_rows +
+                                  ps_dec->u4_fmt_conv_cur_row + u4_num_rows - 1;
+        /* H.264 horizontal deblocking on row y+1 modifies bottom 4 field/frame rows of row y */
+        UWORD32 u4_req_mb_y = MIN(((u4_last_coded_y + (4U << u4_fld)) >> (4 + u4_fld)) + 1,
+                                  (UWORD32)ps_dec->u2_frm_ht_in_mbs);
+
+        if(__atomic_load_n(&ps_dec->u4_deblk_mb_y, __ATOMIC_ACQUIRE) < u4_req_mb_y)
+        {
+            return 0;
+        }
+    }
+    return 1;
+}

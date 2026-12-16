@@ -428,7 +428,8 @@ void ih264d_recon_deblk_slice(dec_struct_t *ps_dec, tfr_ctxt_t *ps_tfr_cxt)
             else
             {
                 if(ps_dec->u4_output_present &&
-                   (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
+                   (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht) &&
+                   ih264d_can_fmt_conv_rows(ps_dec, FMT_CONV_NUM_ROWS))
                 {
                     ps_dec->u4_fmt_conv_num_rows =
                                     MIN(FMT_CONV_NUM_ROWS,
@@ -566,7 +567,8 @@ void ih264d_recon_deblk_slice(dec_struct_t *ps_dec, tfr_ctxt_t *ps_tfr_cxt)
                 else
                 {
                     if(ps_dec->u4_output_present &&
-                       (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
+                       (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht) &&
+                       ih264d_can_fmt_conv_rows(ps_dec, FMT_CONV_NUM_ROWS))
                     {
                         ps_dec->u4_fmt_conv_num_rows =
                                         MIN(FMT_CONV_NUM_ROWS,
@@ -755,7 +757,9 @@ void ih264d_recon_deblk_thread(dec_struct_t *ps_dec)
 
         if(ps_dec->u4_output_present &&
             (3 == ps_dec->u4_num_cores) &&
-            (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
+            (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht) &&
+            ih264d_can_fmt_conv_rows(ps_dec,
+                ps_dec->s_disp_frame_info.u4_y_ht - ps_dec->u4_fmt_conv_cur_row))
         {
             ps_dec->u4_fmt_conv_num_rows =
                             (ps_dec->s_disp_frame_info.u4_y_ht

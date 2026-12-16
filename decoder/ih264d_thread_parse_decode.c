@@ -249,7 +249,8 @@ WORD32 ih264d_decode_recon_tfr_nmb_thread(dec_struct_t * ps_dec,
             else
             {
                 if(ps_dec->u4_output_present && (2 == ps_dec->u4_num_cores) &&
-                   (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
+                   (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht) &&
+                   !ps_dec->u4_ll_same_disp_cur)
                 {
                     ps_dec->u4_fmt_conv_num_rows =
                                 MIN(FMT_CONV_NUM_ROWS,
@@ -474,7 +475,8 @@ WORD32 ih264d_decode_slice_thread(dec_struct_t *ps_dec)
                 NOP(128);
             }
             else if(ps_dec->u4_output_present && (2 == ps_dec->u4_num_cores) &&
-               (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
+               (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht) &&
+               !ps_dec->u4_ll_same_disp_cur)
             {
                 ps_dec->u4_fmt_conv_num_rows =
                                 MIN(FMT_CONV_NUM_ROWS,
@@ -650,13 +652,42 @@ void ih264d_decode_picture_thread(dec_struct_t *ps_dec )
         if(ps_dec->u4_output_present && (2 == ps_dec->u4_num_cores) &&
             (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
         {
-            ps_dec->u4_fmt_conv_num_rows =
-                            (ps_dec->s_disp_frame_info.u4_y_ht
-                                            - ps_dec->u4_fmt_conv_cur_row);
-            ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
-                                ps_dec->u4_fmt_conv_cur_row,
-                                ps_dec->u4_fmt_conv_num_rows);
-            ps_dec->u4_fmt_conv_cur_row += ps_dec->u4_fmt_conv_num_rows;
+            if(!ps_dec->u4_ll_same_disp_cur)
+            {
+                ps_dec->u4_fmt_conv_num_rows =
+                                (ps_dec->s_disp_frame_info.u4_y_ht
+                                                - ps_dec->u4_fmt_conv_cur_row);
+                ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
+                                    ps_dec->u4_fmt_conv_cur_row,
+                                    ps_dec->u4_fmt_conv_num_rows);
+                ps_dec->u4_fmt_conv_cur_row += ps_dec->u4_fmt_conv_num_rows;
+            }
+            else
+            {
+                /* Chase Thread 0's deblocking (u4_deblk_mb_y) in parallel */
+                while(ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht)
+                {
+                    if(ih264d_can_fmt_conv_rows(ps_dec, FMT_CONV_NUM_ROWS))
+                    {
+                        ps_dec->u4_fmt_conv_num_rows =
+                            MIN(FMT_CONV_NUM_ROWS,
+                                (ps_dec->s_disp_frame_info.u4_y_ht -
+                                 ps_dec->u4_fmt_conv_cur_row));
+                        ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
+                                              ps_dec->u4_fmt_conv_cur_row,
+                                              ps_dec->u4_fmt_conv_num_rows);
+                        ps_dec->u4_fmt_conv_cur_row += ps_dec->u4_fmt_conv_num_rows;
+                    }
+                    else if(__atomic_load_n(&ps_dec->u4_ll_deblk_done, __ATOMIC_ACQUIRE))
+                    {
+                        break;
+                    }
+                    else
+                    {
+                        ithread_yield();
+                    }
+                }
+            }
         }
 
         if(ps_dec->i4_threads_active)
@@ -681,6 +712,7 @@ void ih264d_decode_picture_thread(dec_struct_t *ps_dec )
 
 void ih264d_signal_decode_thread(dec_struct_t *ps_dec)
 {
+    __atomic_store_n(&ps_dec->u4_ll_deblk_done, 1, __ATOMIC_RELEASE);
     if(ps_dec->u4_dec_thread_created == 1)
     {
         if(ps_dec->i4_threads_active)

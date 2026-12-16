@@ -1547,6 +1547,10 @@ typedef struct _DecStruct
      */
     ih264_deblk_chroma_edge_bslt4_ft *pf_deblk_chroma_horz_bslt4;
 
+    /** Top crop rows, same-buffer flag, and 2-core deblk-done signal */
+    UWORD16 u2_ll_top_crop_rows;
+    UWORD32 u4_ll_same_disp_cur;
+    UWORD32 u4_ll_deblk_done;
 
 } dec_struct_t;
 
