@@ -236,6 +236,9 @@ typedef struct
     /* Disable reference retention */
     UWORD32 u4_disable_ref_retention;
 
+    /* Enable low-latency display output mode */
+    UWORD32 u4_low_latency_mode;
+
     UWORD32 u4_total_bytes_allocated;
 
     void *pv_disp_ctx;
@@ -289,6 +292,7 @@ typedef enum
     PICLEN_FILE,
 
     DISABLE_REF_RETENTION,
+    LOW_LATENCY_MODE,
     KEEP_THREADS_ACTIVE,
 } ARGUMENT_T;
 
@@ -361,6 +365,8 @@ static const argument_t argument_mapping[] =
          "Set SOC. Supported values  GENERIC, HISI_37X \n" },
     { "--", "--disable_ref_retention", DISABLE_REF_RETENTION,
          "Disable reference retention\n" },
+    { "--", "--low_latency_mode", LOW_LATENCY_MODE,
+         "Enable low-latency display output mode\n" },
     {"--", "--keep_threads_active", KEEP_THREADS_ACTIVE,
         "Keep threads active"},
 
@@ -1377,6 +1383,9 @@ void parse_argument(vid_dec_ctx_t *ps_app_ctx, CHAR *argument, CHAR *value)
         case DISABLE_REF_RETENTION:
             sscanf(value, "%d", &ps_app_ctx->u4_disable_ref_retention);
             break;
+        case LOW_LATENCY_MODE:
+            sscanf(value, "%d", &ps_app_ctx->u4_low_latency_mode);
+            break;
         case KEEP_THREADS_ACTIVE:
             sscanf(value, "%d", &ps_app_ctx->i4_active_threads);
             break;
@@ -2181,6 +2190,7 @@ int main(WORD32 argc, CHAR *argv[])
     s_app_ctx.u4_frame_info_enable = 0;
     s_app_ctx.i4_active_threads = 1;
     s_app_ctx.u4_disable_ref_retention = 0;
+    s_app_ctx.u4_low_latency_mode = 0;
     s_app_ctx.u4_total_bytes_allocated = 0;
 
     s_app_ctx.get_stride = &default_get_stride;
@@ -2454,6 +2464,7 @@ int main(WORD32 argc, CHAR *argv[])
             s_create_ip.u4_enable_frame_info = s_app_ctx.u4_frame_info_enable;
             s_create_ip.u4_keep_threads_active = s_app_ctx.i4_active_threads;
             s_create_ip.u4_disable_ref_retention = s_app_ctx.u4_disable_ref_retention;
+            s_create_ip.u4_low_latency_mode = s_app_ctx.u4_low_latency_mode;
 
 
 

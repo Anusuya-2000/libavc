@@ -775,6 +775,11 @@ typedef struct _DecStruct
      */
     UWORD32 u4_disable_ref_retention;
 
+    /**
+     * Controls whether low-latency display output mode is enabled
+     */
+    UWORD32 u4_low_latency_mode;
+
     UWORD16 u2_pic_wd; /** Width of the picture being decoded */
     UWORD16 u2_pic_ht; /** Height of the picture being decoded */
     UWORD32 u4_total_mbs; /** Total MBs in the picture being decoded */

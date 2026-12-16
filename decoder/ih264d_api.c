@@ -1615,6 +1615,12 @@ WORD32 ih264d_allocate_static_bufs(iv_obj_t **dec_hdl, void *pv_api_ip, void *pv
     ps_dec->pv_mem_ctxt = pv_mem_ctxt;
     ps_dec->i4_threads_active = ps_create_ip->u4_keep_threads_active;
     ps_dec->u4_disable_ref_retention = ps_create_ip->u4_disable_ref_retention;
+    if(ps_create_ip->s_ivd_create_ip_t.u4_size >=
+       offsetof(ih264d_create_ip_t, u4_low_latency_mode) +
+           sizeof(ps_create_ip->u4_low_latency_mode))
+    {
+        ps_dec->u4_low_latency_mode = ps_create_ip->u4_low_latency_mode;
+    }
 
 
     size = ((sizeof(dec_seq_params_t)) * MAX_NUM_SEQ_PARAMS);
