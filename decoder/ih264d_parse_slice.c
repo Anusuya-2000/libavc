@@ -884,6 +884,73 @@ void ih264d_err_pic_dispbuf_mgr(dec_struct_t *ps_dec)
                           BUF_MGR_IO);
 }
 
+static void ih264d_ll_peek_q1_bump(dec_struct_t *ps_dec)
+{
+    dpb_manager_t *ps_dpb_mgr = ps_dec->ps_dpb_mgr;
+    disp_mgr_t *ps_disp_mgr = (disp_mgr_t *)ps_dec->pv_disp_buf_mgr;
+    WORD32 (*i4_poc_buf_id_map)[3] = ps_dpb_mgr->ai4_poc_buf_id_map;
+    WORD64 i8_cur_disp_poc;
+    WORD32 i4_cur_disp_poc;
+    WORD32 i4_min_poc = 0x7fffffff;
+    WORD32 i4_min_poc_buf_id = -1;
+    WORD32 i4_min_index = -1;
+    WORD32 i;
+
+    if(ps_dec->i4_display_delay <= 1)
+        return;
+
+    /* Skip if Q2 already has a displayable frame ready to pop */
+    for(i = 0; i < DISP_MGR_MAX_CNT; i++)
+    {
+        if(DEFAULT_POC != ps_disp_mgr->ai4_abs_poc[i])
+            return;
+    }
+
+    i8_cur_disp_poc = (WORD64)ps_dec->i4_prev_max_display_seq +
+                      ps_dec->ps_cur_pic->i4_poc;
+    if(IS_OUT_OF_RANGE_S32(i8_cur_disp_poc))
+        return;
+    i4_cur_disp_poc = (WORD32)i8_cur_disp_poc;
+
+    H264_MUTEX_LOCK(&ps_dec->process_disp_mutex);
+    ih264d_delete_nonref_nondisplay_pics(ps_dpb_mgr);
+
+    if(ps_dpb_mgr->i1_poc_buf_id_entries >= (ps_dec->i4_display_delay - 1))
+    {
+        for(i = 0; i < MAX_BUF_ID_MAP_ENTRIES; i++)
+        {
+            if((i4_poc_buf_id_map[i][0] != -1) &&
+               (DO_NOT_DISP != i4_poc_buf_id_map[i][0]))
+            {
+                if(i4_poc_buf_id_map[i][1] <= i4_min_poc)
+                {
+                    i4_min_poc = i4_poc_buf_id_map[i][1];
+                    i4_min_poc_buf_id = i4_poc_buf_id_map[i][0];
+                    i4_min_index = i;
+                }
+            }
+        }
+
+        /* Bump only an already-decoded older frame strictly ahead of cur_pic */
+        if((i4_min_index != -1) &&
+           (i4_min_poc < i4_cur_disp_poc) &&
+           (i4_min_poc_buf_id != (WORD32)ps_dec->u1_pic_buf_id))
+        {
+            ps_dec->i4_cur_display_seq++;
+            ih264_disp_mgr_add(
+                            ps_disp_mgr,
+                            i4_min_poc_buf_id,
+                            ps_dec->i4_cur_display_seq,
+                            ps_dec->apv_buf_id_pic_buf_map[i4_min_poc_buf_id]);
+            i4_poc_buf_id_map[i4_min_index][0] = -1;
+            i4_poc_buf_id_map[i4_min_index][1] = 0x7fffffff;
+            i4_poc_buf_id_map[i4_min_index][2] = 0;
+            ps_dpb_mgr->i1_poc_buf_id_entries--;
+        }
+    }
+    H264_MUTEX_UNLOCK(&ps_dec->process_disp_mutex);
+}
+
 void ih264d_deblock_picture(void *ptr)
 {
     dec_struct_t *ps_dec = (dec_struct_t *)ptr;
@@ -1566,6 +1633,17 @@ WORD32 ih264d_parse_decode_slice(UWORD8 u1_is_idr_slice,
             ret = ih264d_start_of_pic(ps_dec, i4_poc, &s_tmp_poc, u2_frame_num, ps_pps);
             if(ret != OK)
                 return ret;
+        }
+
+        if(ps_dec->u4_low_latency_mode &&
+           (IVD_DECODE_FRAME_OUT != ps_dec->e_frm_out_mode) &&
+           (0 == ps_dec->i4_decode_header) &&
+           !u1_field_pic_flag &&
+           !u1_is_idr_slice &&
+           (u2_first_mb_in_slice == 0) &&
+           (0 == ps_dec->u4_skip_frm_mask))
+        {
+            ih264d_ll_peek_q1_bump(ps_dec);
         }
 
         ps_dec->u4_output_present = 0;
