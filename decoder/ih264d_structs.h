@@ -126,6 +126,7 @@ typedef enum
 {
     PROC_INIT,
     PROC_START,
+    PROC_FMT_CONV,
     PROC_IN_PROGRESS,
     PROC_DONE,
 } proc_state_t;
@@ -1348,6 +1349,12 @@ typedef struct _DecStruct
      * Process state end - One for each thread
      */
     proc_state_t ai4_process_done[2];
+
+    /**
+     * Per-worker row band for parallel end-of-call format conversion
+     */
+    UWORD32 au4_fmt_conv_start_row[2];
+    UWORD32 au4_fmt_conv_num_rows[2];
 
     /**
      * Flag to signal processing thread to exit

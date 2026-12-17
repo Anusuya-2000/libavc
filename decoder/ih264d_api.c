@@ -2163,6 +2163,106 @@ WORD32 check_app_out_buf_size(dec_struct_t *ps_dec)
 }
 
 
+static void ih264d_mt_format_convert(dec_struct_t *ps_dec)
+{
+    UWORD32 start_row = ps_dec->u4_fmt_conv_cur_row;
+    UWORD32 y_ht = ps_dec->s_disp_frame_info.u4_y_ht;
+    UWORD32 rem_rows = y_ht - start_row;
+    UWORD32 has_w0;
+    UWORD32 has_w1;
+    UWORD32 num_threads;
+    UWORD32 band_rows;
+    UWORD32 cur;
+    UWORD32 main_start;
+    UWORD32 main_rows;
+
+    if((1 == ps_dec->s_disp_op.u4_error_code) ||
+       ((1 == ps_dec->u4_share_disp_buf) &&
+        (ps_dec->s_disp_op.e_output_format == IV_YUV_420SP_UV)))
+    {
+        ps_dec->u4_fmt_conv_cur_row = y_ht;
+        return;
+    }
+
+    has_w0 = (ps_dec->u4_dec_thread_created != 0) ? 1 : 0;
+    has_w1 = ((ps_dec->u4_bs_deblk_thread_created != 0) &&
+              (3 == ps_dec->u4_num_cores)) ? 1 : 0;
+    num_threads = 1 + has_w0 + has_w1;
+
+    if(!ps_dec->i4_threads_active || !ps_dec->u1_separate_parse ||
+       ps_dec->i4_break_threads || (num_threads <= 1) || (start_row & 1) ||
+       (rem_rows < (num_threads * 2)) ||
+       ((ps_dec->s_disp_frame_info.u4_y_wd * rem_rows) < (640U * 360U)))
+    {
+        ps_dec->u4_fmt_conv_num_rows = rem_rows;
+        ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
+                              start_row, rem_rows);
+        ps_dec->u4_fmt_conv_cur_row = y_ht;
+        return;
+    }
+
+    band_rows = (rem_rows / num_threads) & (~1U);
+    cur = start_row;
+    main_start = cur;
+    main_rows = band_rows;
+    cur += main_rows;
+
+    if(has_w0)
+    {
+        ps_dec->au4_fmt_conv_start_row[0] = cur;
+        ps_dec->au4_fmt_conv_num_rows[0] = has_w1 ? band_rows : (y_ht - cur);
+        cur += ps_dec->au4_fmt_conv_num_rows[0];
+    }
+    if(has_w1)
+    {
+        ps_dec->au4_fmt_conv_start_row[1] = cur;
+        ps_dec->au4_fmt_conv_num_rows[1] = y_ht - cur;
+    }
+
+    if(has_w0)
+    {
+        ithread_mutex_lock(ps_dec->apv_proc_start_mutex[0]);
+        ps_dec->ai4_process_start[0] = PROC_FMT_CONV;
+        ithread_cond_signal(ps_dec->apv_proc_start_condition[0]);
+        ithread_mutex_unlock(ps_dec->apv_proc_start_mutex[0]);
+    }
+    if(has_w1)
+    {
+        ithread_mutex_lock(ps_dec->apv_proc_start_mutex[1]);
+        ps_dec->ai4_process_start[1] = PROC_FMT_CONV;
+        ithread_cond_signal(ps_dec->apv_proc_start_condition[1]);
+        ithread_mutex_unlock(ps_dec->apv_proc_start_mutex[1]);
+    }
+
+    ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
+                          main_start, main_rows);
+
+    if(has_w0)
+    {
+        ithread_mutex_lock(ps_dec->apv_proc_done_mutex[0]);
+        while(ps_dec->ai4_process_done[0] != PROC_DONE)
+        {
+            ithread_cond_wait(ps_dec->apv_proc_done_condition[0],
+                              ps_dec->apv_proc_done_mutex[0]);
+        }
+        ps_dec->ai4_process_done[0] = PROC_INIT;
+        ithread_mutex_unlock(ps_dec->apv_proc_done_mutex[0]);
+    }
+    if(has_w1)
+    {
+        ithread_mutex_lock(ps_dec->apv_proc_done_mutex[1]);
+        while(ps_dec->ai4_process_done[1] != PROC_DONE)
+        {
+            ithread_cond_wait(ps_dec->apv_proc_done_condition[1],
+                              ps_dec->apv_proc_done_mutex[1]);
+        }
+        ps_dec->ai4_process_done[1] = PROC_INIT;
+        ithread_mutex_unlock(ps_dec->apv_proc_done_mutex[1]);
+    }
+
+    ps_dec->u4_fmt_conv_cur_row = y_ht;
+}
+
 /*****************************************************************************/
 /*                                                                           */
 /*  Function Name :  ih264d_video_decode                                     */
@@ -2915,7 +3015,8 @@ WORD32 ih264d_video_decode(iv_obj_t *dec_hdl, void *pv_api_ip, void *pv_api_op)
          * Note in this mode, format conversion does not run paralelly in a thread and adds to the codec cycles
          */
 
-        if((IVD_DECODE_FRAME_OUT == ps_dec->e_frm_out_mode)
+        if(((IVD_DECODE_FRAME_OUT == ps_dec->e_frm_out_mode) ||
+            (!ps_dec->u4_output_present && (0 == ps_dec->i4_decode_header)))
                         && ps_dec->u1_init_dec_flag)
         {
 
@@ -2935,12 +3036,7 @@ WORD32 ih264d_video_decode(iv_obj_t *dec_hdl, void *pv_api_ip, void *pv_api_op)
         if(ps_dec->u4_output_present &&
           (ps_dec->u4_fmt_conv_cur_row < ps_dec->s_disp_frame_info.u4_y_ht))
         {
-            ps_dec->u4_fmt_conv_num_rows = ps_dec->s_disp_frame_info.u4_y_ht
-                            - ps_dec->u4_fmt_conv_cur_row;
-            ih264d_format_convert(ps_dec, &(ps_dec->s_disp_op),
-                                  ps_dec->u4_fmt_conv_cur_row,
-                                  ps_dec->u4_fmt_conv_num_rows);
-            ps_dec->u4_fmt_conv_cur_row += ps_dec->u4_fmt_conv_num_rows;
+            ih264d_mt_format_convert(ps_dec);
         }
 
         ih264d_release_display_field(ps_dec, &(ps_dec->s_disp_op));
