@@ -765,8 +765,37 @@ WORD32 ih264d_end_of_pic_dispbuf_mgr(dec_struct_t * ps_dec)
                 if(ps_dec->u4_total_mbs_coded
                                 == (ps_dec->ps_cur_sps->u4_max_mb_addr + 1))
                     ih264d_reset_ref_bufs(ps_dec->ps_dpb_mgr);
-                if(!ps_dec->u1_ll_pic_added_to_disp)
+                if(ps_cur_slice->u1_mmco_equalto5 && ps_dec->u1_ll_pic_added_to_disp)
+                {
+                    if(!ps_cur_slice->u1_field_pic_flag)
+                    {
+                        /* Pull cur_pic out of Q1 if not already bumped (R >= 1) so
+                         * release_display_bufs flushes remaining old-GOP frames and
+                         * normal end-of-pic re-inserts cur_pic at new_epoch + 0. */
+                        dpb_manager_t *ps_dpb_mgr = ps_dec->ps_dpb_mgr;
+                        WORD32 i;
+
+                        for(i = 0; i < MAX_BUF_ID_MAP_ENTRIES; i++)
+                        {
+                            if(ps_dpb_mgr->ai4_poc_buf_id_map[i][0] ==
+                               (WORD32)ps_dec->u1_pic_buf_id)
+                            {
+                                ps_dpb_mgr->ai4_poc_buf_id_map[i][0] = -1;
+                                ps_dpb_mgr->ai4_poc_buf_id_map[i][1] = 0x7fffffff;
+                                ps_dpb_mgr->ai4_poc_buf_id_map[i][2] = 0;
+                                if(ps_dpb_mgr->i1_poc_buf_id_entries > 0)
+                                    ps_dpb_mgr->i1_poc_buf_id_entries--;
+                                ps_dec->u1_ll_pic_added_to_disp = 0;
+                                break;
+                            }
+                        }
+                    }
                     ih264d_release_display_bufs(ps_dec);
+                }
+                else if(!ps_dec->u1_ll_pic_added_to_disp)
+                {
+                    ih264d_release_display_bufs(ps_dec);
+                }
             }
         }
 
