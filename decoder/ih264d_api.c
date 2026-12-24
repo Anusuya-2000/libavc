@@ -3328,6 +3328,10 @@ WORD32 ih264d_get_status(iv_obj_t *dec_hdl, void *pv_api_ip, void *pv_api_op)
                 ps_ctl_op->u4_num_disp_bufs =
                                 ps_dec->ps_cur_sps->s_vui.u4_num_reorder_frames + 1;
             }
+            else if(2 == ps_dec->ps_cur_sps->u1_pic_order_cnt_type)
+            {
+                ps_ctl_op->u4_num_disp_bufs = 1;
+            }
             else
             {
                 /*if VUI is not present assume maximum possible refrence frames for the level,
@@ -3502,6 +3506,10 @@ WORD32 ih264d_get_buf_info(iv_obj_t *dec_hdl, void *pv_api_ip, void *pv_api_op)
             {
                 ps_ctl_op->u4_num_disp_bufs =
                                 ps_dec->ps_cur_sps->s_vui.u4_num_reorder_frames + 1;
+            }
+            else if(2 == ps_dec->ps_cur_sps->u1_pic_order_cnt_type)
+            {
+                ps_ctl_op->u4_num_disp_bufs = 1;
             }
             else
             {

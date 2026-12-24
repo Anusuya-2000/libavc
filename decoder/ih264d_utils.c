@@ -835,6 +835,14 @@ WORD32 ih264d_init_pic(dec_struct_t *ps_dec,
             else
                 ps_dec->i4_display_delay = ps_seq->s_vui.u4_num_reorder_frames * 2 + 2;
         }
+        else if(2 == ps_seq->u1_pic_order_cnt_type)
+        {
+            /* As per H.264 spec (Section 8.2.1.3), when pic_order_cnt_type == 2
+             * and bitstream_restriction_flag == 0 (or VUI is absent), output
+             * order equals decoding order, so reorder frames is 0. */
+            ps_dec->i4_display_delay =
+                            (ps_seq->u1_frame_mbs_only_flag == 1) ? 1 : 2;
+        }
 
         if(IVD_DECODE_FRAME_OUT == ps_dec->e_frm_out_mode)
             ps_dec->i4_display_delay = 0;

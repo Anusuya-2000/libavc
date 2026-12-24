@@ -806,6 +806,14 @@ WORD32 ih264d_parse_sps(dec_struct_t *ps_dec, dec_bit_stream_t *ps_bitstrm)
     {
         return ERROR_INV_POC_TYPE_T;
     }
+
+    /* Compare with older pic_order_cnt_type if header is already decoded */
+    if((ps_dec->i4_header_decoded & 1) && (ps_seq->u1_pic_order_cnt_type != u4_temp))
+    {
+        ps_dec->u1_res_changed = 1;
+        return IVD_RES_CHANGED;
+    }
+
     ps_seq->u1_pic_order_cnt_type = u4_temp;
     COPYTHECONTEXT("SPS: pic_order_cnt_type",ps_seq->u1_pic_order_cnt_type);
 
@@ -1150,6 +1158,10 @@ WORD32 ih264d_parse_sps(dec_struct_t *ps_dec, dec_bit_stream_t *ps_bitstrm)
            (1 == ps_seq->s_vui.u1_bitstream_restriction_flag))
         {
             reorder_depth = ps_seq->s_vui.u4_num_reorder_frames + 1;
+        }
+        else if(2 == ps_seq->u1_pic_order_cnt_type)
+        {
+            reorder_depth = 1;
         }
 
         if (reorder_depth > H264_MAX_REF_PICS)
